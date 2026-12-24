@@ -91,6 +91,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main         # the newest copy, in case another update finished since this one began
       - uses: actions/download-artifact@v8
         with:
           name: summary

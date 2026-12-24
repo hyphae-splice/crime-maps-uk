@@ -166,7 +166,7 @@ async function baseStyle() {
 async function startMap() {
   map = new maplibregl.Map({ container: 'map', style: await baseStyle(), minZoom: 4, maxZoom: 16,
     bounds: BOUNDS[region()], fitBoundsOptions: { padding: 12 }, dragRotate: false,
-    attributionControl: { compact: true, customAttribution: 'Crime: police.uk, Home Office, ONS, Greater Manchester Police, Scottish Government. Boundaries: ONS, OS' } });
+    attributionControl: { compact: true, customAttribution: 'Crime: police.uk and official statistics. Boundaries: ONS, OS' } });
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
   await map.once('load');
