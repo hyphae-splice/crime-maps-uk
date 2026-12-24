@@ -1,6 +1,13 @@
 {
+ "version": 1798130585,
+ "scotland": {
+  "councils": 32,
+  "rate": 56.87,
+  "year": "2025-04"
+ },
  "sources": {
   "ons": "pfatablesyejune2026.xlsx",
+  "scotland": "Thu, 13 Aug 2026 15:35:53 GMT",
   "police_uk": "2026-10.zip 7920de7bae748097cf4acfd5bca9c630-207",
   "home_office": "prc-csp-mar21-jun26-tables-221026.ods"
  },
@@ -400,5 +407,5 @@
   "W06000023",
   "W06000024"
  ],
- "site_mb": 135
+ "site_mb": 156
 }
