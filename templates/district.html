@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recorded crime in {{name}}</title>
+<meta name="description" content="{{summary}}">
+<meta property="og:title" content="Recorded crime in {{name}}">
+<meta property="og:description" content="{{summary}}">
+<link rel="stylesheet" href="../../common.css?v={{version}}">
+<style>
+  main { max-width: 760px; margin: 0 auto; padding: 18px 16px 40px; }
+  h1 { font-size: 27px; margin: 14px 0 2px; }
+  h2 { font-size: 18px; margin: 32px 0 6px; }
+  p { margin: 6px 0; }
+  #facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 20px; margin: 20px 0 8px; }
+  #facts dt { color: var(--muted); font-size: 13px; }
+  #facts dd { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 600; }
+  #facts small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+  nav, #actions { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+  #actions button { color: var(--accent); text-decoration: underline; }
+  #type { max-width: 420px; }
+  .bars { list-style: none; margin: 10px 0 0; padding: 0; }
+  .bars li { padding: 9px 0; border-top: 1px solid var(--line); }
+  .bars .top { display: flex; justify-content: space-between; gap: 12px; }
+  .bars .top b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .track { position: relative; height: 10px; margin: 5px 0 4px; }
+  .track i { position: absolute; left: 0; top: 0; bottom: 0; min-width: 2px; background: var(--bar); border-radius: 0 4px 4px 0; }
+  .track em { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+  .bars .muted span { white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <nav><a id="back" href="../../">← Map</a></nav>
+  <h1>{{name}}</h1>
+  <p>Police-recorded crime, <span id="span"></span></p>
+  <dl id="facts"></dl>
+  <p id="note" class="muted"></p>
+  <div id="actions"><a id="map" href="../../">See on the map</a><a id="csv" download>Download CSV</a><button id="share" type="button">Share this page</button><span id="said" class="muted" role="status"></span></div>
+
+  <h2 id="charttitle"></h2>
+  <label id="typelabel">Crime type<select id="type"></select></label>
+  <div id="chart"></div>
+  <p id="dashes" class="muted" hidden>Dashed: includes Home Office figures, spread evenly over each quarter.</p>
+
+  <h2>Crime types</h2>
+  <p class="muted">Bars show crimes per 1,000 residents a year. The black line is the rate for <span id="whole"></span>. Rank 1 is the highest rate.</p>
+  <ul id="types" class="bars"></ul>
+
+  <h2>Reading these figures</h2>
+  <div id="reading" class="muted"></div>
+  <noscript><p>{{summary}} This page needs JavaScript to draw its charts.</p></noscript>
+</main>
+<script src="../../common.js?v={{version}}"></script>
+<script>
+const D = {{data}};
+const $ = id => document.getElementById(id), scotland = D.region === 'scotland', total = D.types[0];
+const whole = scotland ? 'Scotland' : 'England, Wales and Northern Ireland';
+document.documentElement.style.setProperty('--bar', scotland ? '#4aa886' : '#519ced');
+const span = t => t.year_end ? `12 months to ${month(t.year_end, 'long')}` : `${month(D.first, 'long')} to ${month(D.last, 'long')}`;
+const place = r => r + (r % 100 > 10 && r % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][r % 10] ?? 'th');
+
+$('span').textContent = span(total);
+$('whole').textContent = whole;
+const fact = (name, value, small) => el('div', {}, el('dt', { textContent: name }), el('dd', {}, value, el('small', { textContent: small })));
+$('facts').append(
+  fact('Crimes per 1,000 residents', num(total.rate) + (total.filled ? '*' : ''), `${whole}: ${num(total.all)}`),
+  fact('Rank', total.rank ? place(total.rank) : '–', `highest rate of ${D.places} ${scotland ? 'councils' : 'districts'}`),
+  fact('Change', change(total.change), 'on the year before'),
+  fact('Crimes recorded', total.crimes.toLocaleString('en-GB'), scotland ? 'excluding offences' : 'excluding anti-social behaviour'));
+$('note').textContent = total.filled ? '* ' + origin(total) + ', because police.uk is missing months here or they look incomplete.' : '';
+
+const back = scotland ? '../../?region=scotland' : '../../';
+$('back').href = back;
+$('map').href = `${back}${scotland ? '&' : '?'}areas=${D.code}`;
+$('csv').href = '../../data/csv/' + D.csv;
+$('share').onclick = async () => {
+  const url = location.origin + location.pathname;
+  try {
+    if (navigator.share) await navigator.share({ title: document.title, url });
+    else { await navigator.clipboard.writeText(url); $('said').textContent = 'Link copied'; }
+  } catch (err) { if (err.name !== 'AbortError') $('said').textContent = 'Copy the address from your browser to share it'; }
+};
+
+$('charttitle').textContent = `${D.annual ? 'Yearly' : 'Monthly'} crimes per 1,000 residents`;
+$('type').append(...D.types.map((t, i) => new Option(t.name, i)));
+const wanted = new URLSearchParams(location.search).get('type');
+if (D.types[wanted]) $('type').value = wanted;
+function chart() {
+  const t = D.types[$('type').value];
+  drawChart($('chart'), { months: D.months, annual: D.annual, lines: [{ name: D.name, colour: 'var(--s0)', rates: t.rates, filled: t.filledMonths }] });
+  $('dashes').hidden = !t.filledMonths.includes(1);
+}
+$('type').onchange = chart;
+chart();
+
+const list = D.types.slice(1).sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1)), max = Math.max(...list.flatMap(t => [t.rate ?? 0, t.all ?? 0]));
+$('types').append(...list.map(t => {
+  const bar = el('i'), mark = el('em'), track = el('div', { className: 'track' }, bar, mark);
+  bar.style.width = (t.rate ?? 0) / max * 100 + '%'; mark.style.left = `calc(${(t.all ?? 0) / max * 100}% - 1px)`;
+  if (t.rate == null) bar.remove();
+  const bits = [`${t.crimes.toLocaleString('en-GB')} recorded`, t.rank ? `rank ${t.rank} of ${D.places}` : '', `${change(t.change)} on the year before`, `${scotland ? 'Scotland' : 'overall rate'} ${num(t.all)}`].filter(Boolean);
+  const small = el('div', { className: 'muted' });
+  bits.forEach((b, i) => small.append(i ? ' · ' : '', el('span', { textContent: b })));
+  if (t.filled) small.append(el('div', { textContent: '* ' + origin(t) }));
+  return el('li', {}, el('div', { className: 'top' }, el('span', { textContent: t.name }), el('b', { textContent: num(t.rate) + (t.filled ? '*' : '') })), track, small);
+}));
+
+const say = scotland
+  ? ['Do not compare these figures with the rest of the UK. Scotland has its own criminal law and recording standard, so the same event can be counted differently.',
+     'Some types sit inside others: common assault and robbery are part of non-sexual crimes of violence, for example. Do not add them together.',
+     'Sources: Scottish Government, Recorded Crimes and Offences, and Nomis, under the Open Government Licence v3.0.']
+  : ['Rates divide crimes by residents. City centres, airports and resorts look high because many people there are visitors.',
+     'Forces record crime differently, so small gaps between districts may not be real. Crimes with no location and British Transport Police crimes are left out.',
+     'Figures marked * use Home Office, ONS or Greater Manchester Police data, because police.uk is missing months or they look incomplete.',
+     'Sources: police.uk, Home Office, ONS, Greater Manchester Police and Nomis, under the Open Government Licence v3.0.'];
+$('reading').append(...say.map(t => el('p', { textContent: t })));
+</script>
+</body>
+</html>

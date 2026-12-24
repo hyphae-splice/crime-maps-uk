@@ -78,6 +78,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
         uses: actions/deploy-pages@v5
@@ -102,8 +104,33 @@ jobs:
           git pull --rebase
           git push
 
+  verify:       # opens the live site, after a pause in case something replaces it
+    needs: [publish, record]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install playwright==1.63.0
+      - run: sleep 150
+      - name: Open the live site
+        env:
+          URL: ${{ needs.publish.outputs.url }}
+        run: python -u check_live.py "$URL" "$(python -c 'import json; print(json.load(open("published.json"))["version"])')"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: live-problem
+          path: problems.md
+
   alert:
-    needs: [build, publish, record]
+    needs: [build, publish, record, verify]
     if: failure()
     runs-on: ubuntu-latest
     permissions:
@@ -113,6 +140,10 @@ jobs:
         continue-on-error: true
         with:
           name: summary
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: live-problem
       - name: Open an issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -120,5 +151,5 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -f problems.md ] || echo "The update stopped with an error." > problems.md
-          printf '\nThe live site has not been replaced unless the log shows that publishing finished.\n\nLog: %s\n\nIf the change is real, run the workflow again from the Actions tab with "Publish even if the safety check objects" ticked.\n' "$RUN" >> problems.md
+          printf '\nLog: %s\n\nIf the safety check stopped it, the old site is still up. If the change is real, run the workflow again from the Actions tab with "Publish even if the safety check objects" ticked.\n' "$RUN" >> problems.md
           gh issue create --title "Crime map update stopped" --body-file problems.md

@@ -88,6 +88,29 @@ GMP_NOT_DISTRICTS = {"Manchester Airport", "Unknown"}
 GMP_MAX_MISMATCH = 0.05    # stop if a year of its figures is over 5% away from ONS
 
 
+# Scotland records crime under different law and rules, so it has its own crime types and its own view.
+SCOTLAND = "https://data.gov.scot/dataset/recorded_crimes_and_offences"
+SCOTLAND_YEARS = 10
+SCOTLAND_CATEGORIES = [   # (slug, name on the site, name in the file)
+    ("all", "All crimes (excluding offences)", "All Crimes"),
+    ("violence", "Non-sexual crimes of violence", "All Group 1: Non-sexual crimes of violence"),
+    ("common-assault", "Common assault", "Crimes: Group 1: Common assault"),
+    ("robbery", "Robbery", "Crimes: Group 1: Robbery"),
+    ("sexual-crimes", "Sexual crimes", "All Group 2: Sexual crimes"),
+    ("dishonesty", "Crimes of dishonesty", "All Group 3: Crimes of dishonesty"),
+    ("housebreaking", "Housebreaking", "Crimes: Group 3: Housebreaking"),
+    ("shoplifting", "Shoplifting", "Crimes: Group 3: Shoplifting"),
+    ("theft-from-vehicle", "Theft from a motor vehicle", "Crimes: Group 3: Theft from a motor vehicle"),
+    ("theft-of-vehicle", "Theft of a motor vehicle", "Crimes: Group 3: Theft of a motor vehicle"),
+    ("fraud", "Fraud", "Crimes: Group 3: Fraud"),
+    ("damage", "Damage and reckless behaviour", "All Group 4: Damage and reckless behaviour"),
+    ("society", "Crimes against society", "All Group 5: Crimes against society"),
+    ("drugs-possession", "Drug possession", "Crimes: Group 5: Drugs - Possession"),
+    ("drugs-supply", "Drug supply", "Crimes: Group 5: Drugs - Supply"),
+    ("antisocial-offences", "Antisocial offences", "All Group 6: Antisocial offences"),
+]
+
+
 def force_slug(name):
     return FORCE_SLUGS.get(name, name.lower().replace(" ", "-"))
 
@@ -191,12 +214,21 @@ def ons_table_file():
     return "https://www.ons.gov.uk" + found[0]       # listed newest first
 
 
+def scotland_file():
+    """The address of the current CSV of recorded crimes and offences by council."""
+    found = re.search(r"/dataset/recorded_crimes_and_offences/resource/[0-9a-f-]+", get(SCOTLAND).decode())
+    if not found:
+        raise RuntimeError("Could not find the Scottish crime file; the page may have changed")
+    return "https://data.gov.scot" + found[0] + "/download"
+
+
 def sources():
     """What the data is built from. If this has not changed, there is nothing to update."""
     with urllib.request.urlopen(urllib.request.Request(ARCHIVE, method="HEAD"), timeout=60) as r:
         return {"police_uk": r.url.rsplit("/", 1)[-1] + " " + r.headers["ETag"].strip('"'),
                 "home_office": max(home_office_files().items())[1].rsplit("/", 1)[-1],
-                "ons": ons_table_file().rsplit("/", 1)[-1]}
+                "ons": ons_table_file().rsplit("/", 1)[-1],
+                "scotland": last_modified(scotland_file())}
 
 
 def ods_rows(data):
@@ -213,6 +245,52 @@ def ods_rows(data):
                     cells += ["".join(c.itertext())] * min(int(c.get(ns + "number-columns-repeated", "1")), 20)
                 yield sheet, cells
                 table.clear()
+
+
+def last_modified(url):
+    # A normal request, closed before the body is read: this server rejects header-only ones.
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=60) as r:
+        return r.headers["Last-Modified"]
+
+
+def load_scotland(cur):
+    """Yearly crimes by council, with the population in the middle of each year."""
+    print("Scotland")
+    cur.execute("""
+        CREATE TABLE scot_category (id smallint PRIMARY KEY, slug text UNIQUE, name text);
+        CREATE TABLE scot (code text, first date, category smallint, n int NOT NULL, population int NOT NULL,
+                           PRIMARY KEY (category, first, code));""")
+    cur.executemany("INSERT INTO scot_category VALUES (%s, %s, %s)", [(i, s, n) for i, (s, n, _) in enumerate(SCOTLAND_CATEGORIES)])
+    wanted = {source: i for i, (_, _, source) in enumerate(SCOTLAND_CATEGORIES)}
+    rows = list(csv.DictReader(io.StringIO(get(scotland_file()).decode("utf-8-sig"))))
+    years = sorted({r["DateCode"] for r in rows})[-SCOTLAND_YEARS:]
+    people = {}
+    text = get(f"{NOMIS}NM_2002_1.data.csv?" + urllib.parse.urlencode({
+        "geography": "TYPE424", "date": f"latestMINUS{SCOTLAND_YEARS}-latest", "gender": 0, "c_age": 200, "measures": 20100,
+        "select": "geography_code,date_name,obs_value"})).decode()
+    for r in csv.DictReader(io.StringIO(text)):
+        people[r["GEOGRAPHY_CODE"], r["DATE_NAME"]] = int(float(r["OBS_VALUE"]))
+    councils = {r[0] for r in cur.execute("SELECT code FROM lad WHERE code LIKE 'S%'")}
+    counts, total = [], {}
+    for r in rows:
+        if r["Measurement"] != "Count" or r["DateCode"] not in years or r["Crime Or Offence"] not in wanted:
+            continue
+        year, category, n = r["DateCode"][:4], wanted[r["Crime Or Offence"]], int(float(r["Value"]))
+        if r["GeographyType"] == "Country":
+            total[year, category] = n
+        else:
+            # If this year's population is not out yet, use the year before's.
+            population = people.get((r["GeographyCode"], year)) or people[r["GeographyCode"], str(int(year) - 1)]
+            counts.append((r["GeographyCode"], year + "-04-01", category, n, population))
+    if {c[0] for c in counts} != councils:
+        raise RuntimeError("The Scottish file and the ONS boundaries have different councils")
+    check = collections.Counter()
+    for _, first, category, n, _ in counts:
+        check[first[:4], category] += n
+    if len(total) != len(years) * len(wanted) or check != collections.Counter(total):
+        raise RuntimeError("The Scottish councils do not add up to the national figures, or a crime type was renamed")
+    cur.executemany("INSERT INTO scot VALUES (%s, %s, %s, %s, %s)", counts)
 
 
 def whole_districts():
@@ -681,6 +759,7 @@ def main():
             load_home_office(cur, months)
             load_ons_years(cur)
             load_gmp(cur)
+            load_scotland(cur)
             summarise(cur, months)
             cur.execute("CREATE TABLE about (population_year int, built timestamptz, sources jsonb)")
             cur.execute("INSERT INTO about VALUES (%s, now(), %s)", (year, json.dumps(built_from)))
