@@ -1,0 +1,124 @@
+name: Update the crime map
+
+on:
+  schedule:
+    - cron: "17 13 * * 3"     # Wednesdays, 13:17 UTC. Stops early if there is no new data.
+  push:
+    branches: [main]
+    paths-ignore: [published.json, "**.md"]
+  workflow_dispatch:
+    inputs:
+      accept_changes:
+        description: Publish even if the safety check objects
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: update
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed == 'true' || github.event_name != 'schedule' }}
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: crime
+          POSTGRES_PASSWORD: crime
+          POSTGRES_DB: crime
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U crime" --health-interval 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://crime:crime@localhost/crime
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - name: Look for new data
+        id: check
+        run: python load.py --changed
+      - name: Build the database
+        if: steps.check.outputs.changed == 'true' || github.event_name != 'schedule'
+        run: python -u load.py
+      - name: Make the website and check the figures
+        if: steps.check.outputs.changed == 'true' || github.event_name != 'schedule'
+        env:
+          ACCEPT: ${{ inputs.accept_changes && '--accept-changes' || '' }}
+        run: python export.py $ACCEPT
+      - name: Keep the check results
+        if: always() && hashFiles('summary.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: summary
+          path: |
+            summary.json
+            problems.md
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.check.outputs.changed == 'true' || github.event_name != 'schedule'
+        with:
+          path: site
+          include-hidden-files: true
+
+  publish:
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+  record:       # remembers what was published, for the next safety check
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: summary
+          path: ${{ runner.temp }}/summary
+      - run: |
+          cp "$RUNNER_TEMP/summary/summary.json" published.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add published.json
+          git diff --cached --quiet || git commit -m "Record published figures"
+          git pull --rebase
+          git push
+
+  alert:
+    needs: [build, publish, record]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: summary
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -f problems.md ] || echo "The update stopped with an error." > problems.md
+          printf '\nThe live site has not been replaced unless the log shows that publishing finished.\n\nLog: %s\n\nIf the change is real, run the workflow again from the Actions tab with "Publish even if the safety check objects" ticked.\n' "$RUN" >> problems.md
+          gh issue create --title "Crime map update stopped" --body-file problems.md

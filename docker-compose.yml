@@ -1,0 +1,13 @@
+# A local database for building the site. The published site does not need one.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: crime
+      POSTGRES_PASSWORD: crime      # local use only
+      POSTGRES_DB: crime
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "crime"]
+      interval: 5s
+      retries: 20

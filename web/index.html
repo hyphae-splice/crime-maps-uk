@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recorded crime in England, Wales and Northern Ireland</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css">
+<style>
+  :root { color-scheme: light; --ink: #191919; --muted: #5c5c5c; --line: #dedede; --accent: #1b64be;
+          --s0: #257de0; --s1: #f47230; --s2: #00b894; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; color: var(--ink); background: #fff; }
+  main { display: grid; grid-template-columns: 400px 1fr; height: 100vh; height: 100dvh; }
+  #panel { overflow-y: auto; padding: 18px; border-right: 1px solid var(--line); }
+  #mapwrap { position: relative; min-width: 0; }
+  #map { position: absolute; inset: 0; }
+  h1 { font-size: 20px; line-height: 1.25; margin: 0 0 14px; }
+  h2 { font-size: 15px; margin: 22px 0 6px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+  select, input, button { font: inherit; color: var(--ink); }
+  select, input { display: block; width: 100%; padding: 8px; margin-top: 3px; border: 1px solid #949494; border-radius: 6px; background: #fff; }
+  button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { font-size: 13px; font-weight: 500; color: var(--muted); text-align: right; padding: 6px 0 6px 8px; position: sticky; top: -18px; background: #fff; }
+  td { border-top: 1px solid var(--line); padding: 0 0 0 8px; text-align: right; }
+  th { white-space: nowrap; }
+  th:nth-child(2), td:nth-child(2) { text-align: left; }
+  td:first-child, th:first-child { padding-left: 0; color: var(--muted); width: 2.2em; text-align: left; }
+  td button { width: 100%; padding: 8px 0; }
+  tr[aria-selected=true] td { background: #eef5fd; }
+  .muted { color: var(--muted); font-size: 13px; }
+  #legend { position: absolute; left: 10px; bottom: 28px; background: #fff; padding: 9px 11px; border-radius: 6px; box-shadow: 0 1px 4px #0004; font-size: 13px; max-width: calc(100% - 20px); }
+  #legend div { display: flex; align-items: center; gap: 7px; }
+  #legend i { width: 18px; height: 13px; border: 1px solid #0002; }
+  #legend .ramp { height: 11px; margin: 5px 0 1px; border-radius: 2px; }
+  #legend .ends { justify-content: space-between; }
+  #legend .stripes { background: repeating-linear-gradient(45deg, #8a8a86 0 1.5px, #ececea 1.5px 5px); }
+  #show { position: absolute; left: 10px; top: 10px; display: flex; margin: 0; padding: 3px; border: 0; background: #fff; border-radius: 6px; box-shadow: 0 1px 4px #0004; }
+  #show label { margin: 0; font-size: 14px; color: var(--ink); }
+  #show input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; padding: 0; }
+  #show span { display: block; padding: 7px 12px; border-radius: 4px; cursor: pointer; }
+  #show input:checked + span { background: var(--accent); color: #fff; }
+  #show input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #hint { position: absolute; left: 10px; top: 56px; margin: 0; background: #fff; padding: 7px 11px; border-radius: 6px; box-shadow: 0 1px 4px #0004; font-size: 14px; max-width: calc(100% - 70px); }
+  .scroll { max-height: 150px; overflow-y: auto; margin-top: 6px; }
+  .split { width: 100%; }
+  .split td { padding: 2px 0; }
+  .split td:first-child { color: inherit; width: auto; }
+  .split td:last-child { text-align: right; padding-left: 14px; }
+  #chips { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  #chips button { padding: 4px 0; }
+  #chips i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 6px; }
+  #chart { position: relative; }
+  #chart svg { display: block; width: 100%; touch-action: pan-y; }
+  #tip { position: absolute; top: 0; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; font-size: 13px; white-space: nowrap; }
+  .maplibregl-popup-content { font: 14px/1.4 system-ui, sans-serif; padding: 11px 26px 11px 13px; }
+  .maplibregl-popup-content strong { display: block; }
+  @media (max-width: 760px) {
+    main { display: flex; flex-direction: column; height: auto; }
+    #mapwrap { order: -1; height: 62vh; height: 62dvh; }
+    #legend { font-size: 12px; bottom: 64px; padding: 7px 9px; }
+    #panel { border: 0; overflow: visible; }
+    th { top: 0; }
+    select, input { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section id="panel">
+    <h1>Recorded crime in England, Wales and Northern Ireland</h1>
+    <label>Crime type<select id="category"></select></label>
+    <label>12 months<select id="period"></select></label>
+    <div id="compare" hidden>
+      <h2>Monthly crimes per 1,000 residents</h2>
+      <div id="chips"></div>
+      <div id="chart"></div>
+      <p id="dashes" class="muted" style="margin:4px 0 0" hidden>Dashed: includes Home Office figures, spread evenly over each quarter.</p>
+    </div>
+    <h2>Districts by yearly rate</h2>
+    <p class="muted" style="margin:0 0 8px">Change is against the 12 months before. Pick up to three districts to compare their trends.</p>
+    <label>Find a district<input id="find" type="search" autocomplete="off"></label>
+    <table>
+      <thead><tr><th scope="col">Rank</th><th scope="col">District</th><th scope="col">Per 1,000</th><th scope="col">Change</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <h2>Reading these figures</h2>
+    <div class="muted">
+      <p>Rates divide crimes by residents (<span id="popyear"></span>). City centres, airports and resorts look high because many people there are visitors.</p>
+      <p>Forces record and publish differently, so small gaps between districts may not be real. Locations are approximate. Crimes with no location and British Transport Police crimes are left out.</p>
+      <p>An asterisk (*) means the rate uses Home Office, ONS or Greater Manchester Police figures, because police.uk is missing months or they look incomplete. If those can't fill the gap, the usable months are scaled to a year. With fewer than nine usable months, the latest full official year is shown instead, or no rate. Tap a district on the map to see which applies. These figures leave out crimes the force could not place in a district, so those rates can run slightly low. Gaps in the 12 months shown:</p>
+      <ul id="gaps" style="padding-left:18px"></ul>
+      <p>The heatmap and dots use police.uk only, so gaps are not filled there. police.uk moves every crime to a nearby map point, such as the middle of a street or a shopping centre, to protect victims. A dot is not where a crime happened, and shopping centres and stations stand out partly because crimes nearby are grouped there.</p>
+      <p>Scotland does not publish to police.uk. Places without neighbourhood data keep their district colour when you zoom in.</p>
+      <p>Sources: <a href="https://data.police.uk/">data.police.uk</a>, <a href="https://www.gov.uk/government/statistical-data-sets/police-recorded-crime-and-outcomes-open-data-tables">Home Office</a>, <a href="https://www.gmp.police.uk/police-forces/greater-manchester-police/areas/greater-manchester-force-content/sd/stats-and-data/neighbourhood-crime/">Greater Manchester Police</a>, ONS and Nomis, under the Open Government Licence v3.0. Contains OS data © Crown copyright and database right.</p>
+    </div>
+  </section>
+  <section id="mapwrap"><div id="map"></div>
+    <fieldset id="show" aria-label="Show on the map">
+      <label><input type="radio" name="show" value="rates" checked><span>Rates</span></label>
+      <label><input type="radio" name="show" value="spots"><span>Heatmap</span></label>
+    </fieldset>
+    <p id="hint" hidden>Zoom in to a town to see the heatmap.</p>
+    <div id="legend"></div></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pmtiles@4.5.0/dist/pmtiles.js"></script>
+<script>
+const COLOURS = ['#cce3fd', '#9dc8f7', '#519ced', '#2370cd', '#0e3d7e'], NO_DATA = '#e4e4e0';
+const SERIES = ['var(--s0)', 'var(--s1)', 'var(--s2)'];
+const HEAT = ['#fdd9b8', '#fdae6b', '#f47d2c', '#cf4a08', '#7a2503'];
+const LSOA_ZOOM = 10, DOT_ZOOM = 13.5;
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const num = v => v == null ? 'No data' : v.toLocaleString('en-GB', { minimumFractionDigits: v < 10 ? 1 : 0, maximumFractionDigits: v < 10 ? 1 : 0 });
+const month = (d, style = 'short') => new Date(d + 'T00:00Z').toLocaleDateString('en-GB', { month: style, year: 'numeric', timeZone: 'UTC' });
+const json = async url => { const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); };
+let meta, areas = [], byCode = new Map(), detail = null, map, trendRun = 0, areaRun = 0, detailRun = 0;
+const picked = [];            // up to three {code, slot}; a district keeps its colour while others change
+const category = () => meta.categories.find(c => c.slug === $('category').value);
+
+const query = () => new URLSearchParams({ category: $('category').value, period: $('period').value });
+const data = path => json(`data/${path}.json?v=${meta.version}`);
+const spots = () => document.querySelector('[name=show]:checked').value === 'spots';
+const view = () => `${$('category').value}-${$('period').value}`;
+const fill = () => ['case', ['==', ['feature-state', 'rate'], null], NO_DATA,
+  ['step', ['feature-state', 'rate'], COLOURS[0], ...strictly(category().edges).flatMap((e, i) => [e, COLOURS[i + 1]])]];
+// MapLibre needs strictly rising steps, even if two bands tie.
+const strictly = edges => edges.reduce((out, e) => [...out, out.length && e <= out.at(-1) ? out.at(-1) + 1e-6 : e], []);
+
+async function baseStyle() {
+  try {
+    const style = await json('https://tiles.openfreemap.org/styles/positron');
+    // Keep water, roads and labels; drop other fills that would hide the crime layer.
+    style.layers = style.layers.filter(l => l.type === 'background' || l.id === 'water' || !l.type.startsWith('fill'));
+    return style;
+  } catch {
+    return { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#f4f4f2' } }] };
+  }
+}
+
+async function startMap() {
+  map = new maplibregl.Map({ container: 'map', style: await baseStyle(), minZoom: 4, maxZoom: 16,
+    bounds: [[-8.3, 49.8], [1.9, 55.9]], fitBoundsOptions: { padding: 12 }, dragRotate: false,
+    attributionControl: { compact: true, customAttribution: 'Crime: data.police.uk. Boundaries: ONS, OS' } });
+  map.touchZoomRotate.disableRotation();
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+  await map.once('load');
+  const below = map.getLayer('water') ? 'water' : undefined;
+  const topLabel = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+  maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
+  const url = name => `pmtiles://${new URL(`data/${name}.pmtiles`, location.href)}?v=${meta.version}`;
+  map.addSource('lad', { type: 'vector', url: url('lad') });
+  map.addSource('lsoa', { type: 'vector', url: url('lsoa') });
+  const colour = { 'fill-color': fill() };
+  map.addLayer({ id: 'lad', type: 'fill', source: 'lad', 'source-layer': 'lad', maxzoom: LSOA_ZOOM, paint: { ...colour, 'fill-opacity': 0.85 } }, below);
+  // Zoomed in, keep the district colour wherever there are no neighbourhood figures.
+  map.addLayer({ id: 'lad-near', type: 'fill', source: 'lad', 'source-layer': 'lad', minzoom: LSOA_ZOOM,
+    paint: { ...colour, 'fill-opacity': ['case', ['boolean', ['feature-state', 'detail'], false], 0, 0.85] } }, below);
+  map.addLayer({ id: 'lsoa', type: 'fill', source: 'lsoa', 'source-layer': 'lsoa', minzoom: LSOA_ZOOM,
+    paint: { ...colour, 'fill-opacity': ['case', ['==', ['feature-state', 'rate'], null], 0, 0.85] } }, below);
+  map.addLayer({ id: 'lsoa-line', type: 'line', source: 'lsoa', 'source-layer': 'lsoa', minzoom: 11.5,
+    paint: { 'line-color': '#fff', 'line-width': ['case', ['==', ['feature-state', 'rate'], null], 0, 0.7] } }, below);
+  map.addLayer({ id: 'lad-line', type: 'line', source: 'lad', 'source-layer': 'lad',
+    paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.4, 10, 2] } }, below);
+  map.addLayer({ id: 'picked', type: 'line', source: 'lad', 'source-layer': 'lad',
+    paint: { 'line-color': '#191919', 'line-width': ['case', ['boolean', ['feature-state', 'on'], false], 2.5, 0] } }, topLabel);
+  // Stripes mark places where police.uk has no usable locations, so blank never looks like safe.
+  map.addImage('stripes', stripes());
+  map.addLayer({ id: 'no-spots', type: 'fill', source: 'lad', 'source-layer': 'lad', minzoom: LSOA_ZOOM, layout: { visibility: 'none' },
+    paint: { 'fill-pattern': 'stripes', 'fill-opacity': ['case', ['boolean', ['feature-state', 'located'], false], 0, 0.75] } }, below);
+  map.on('zoomend', () => { loadDetail(); legend(); });
+
+  const layers = ['lad', 'lad-near', 'lsoa', 'no-spots'];
+  map.on('click', e => {
+    if (map.getLayer('dots')) {
+      const near = [[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]];
+      const dot = map.queryRenderedFeatures(near, { layers: ['dots'] })[0];
+      if (dot) return show(dot.geometry.coordinates, dotBox(dot.properties));
+    }
+    const hits = map.queryRenderedFeatures(e.point, { layers });
+    const small = hits.find(h => h.layer.id === 'lsoa' && detail?.rate[h.id] != null), f = small ?? hits.find(h => h.layer.id !== 'lsoa');
+    if (!f) return;
+    const p = f.properties, box = el('div', {}, el('strong', { textContent: p.name }));
+    const d = small ? { rate: detail.rate[f.id], crimes: detail.crimes[f.id], months: detail.months[f.id] } : byCode.get(p.code);
+    if (p.code.startsWith('S')) box.append('Scotland does not publish to police.uk');
+    else if (f.layer.id === 'no-spots') {
+      if (located(d)) return;
+      box.append('Location data is missing or incomplete here. That does not mean there is no crime. Switch to Rates for district figures.');
+    }
+    else if (!d || d.rate == null) box.append(`No rate: ${d?.months ?? 0} of 12 months usable`);
+    else {
+      box.append(`${num(d.rate)} per 1,000 residents a year`, el('br'), `${d.crimes.toLocaleString('en-GB')} crimes in ${d.months} months`);
+      if (d.filled) box.append(el('div', { className: 'muted', textContent: origin(d) }));
+      if (!small && map.getZoom() >= LSOA_ZOOM && !p.code.startsWith('N')) box.append(el('div', { className: 'muted', textContent: 'District figure: no neighbourhood data here' }));
+      if (!small && !picked.some(x => x.code === p.code) && picked.length < 3) {
+        const b = el('button', { textContent: 'Compare trend', style: 'display:block;color:var(--accent);padding:6px 0 0' });
+        b.onclick = () => { pick(p.code); popup?.remove(); };
+        box.append(b);
+      }
+    }
+    show(e.lngLat, box);
+  });
+  map.on('mousemove', e => { map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, { layers: map.getLayer('dots') ? [...layers, 'dots'] : layers }).length ? 'pointer' : ''; });
+  repaint(); loadDetail(); switchView();
+}
+
+function stripes() {
+  const size = 12, c = Object.assign(document.createElement('canvas'), { width: size, height: size }), g = c.getContext('2d');
+  g.fillStyle = '#ececea'; g.fillRect(0, 0, size, size);
+  g.strokeStyle = '#8a8a86'; g.lineWidth = 1.5;
+  for (const x of [-size, 0, size]) { g.beginPath(); g.moveTo(x, size); g.lineTo(x + size, 0); g.stroke(); }
+  return g.getImageData(0, 0, size, size);
+}
+
+// True where police.uk has at least nine usable months of locations.
+const located = a => !!a && (a.detail || (a.code.startsWith('N') && a.months >= 9));
+
+// Adds the heatmap and dots for the chosen 12 months. Each point carries a count per crime type.
+let spotPeriod = null;
+function drawSpots() {
+  const period = $('period').value, key = 'c' + category().id, n = ['coalesce', ['get', key], 0];
+  if (spotPeriod !== period) {
+    ['heat', 'dots'].forEach(l => map.getLayer(l) && map.removeLayer(l));
+    if (map.getSource('spot')) map.removeSource('spot');
+    map.addSource('spot', { type: 'vector', url: `pmtiles://${new URL(`data/spot-${period}.pmtiles`, location.href)}?v=${meta.version}` });
+    const topLabel = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+    map.addLayer({ id: 'heat', type: 'heatmap', source: 'spot', 'source-layer': 'spot', minzoom: LSOA_ZOOM, maxzoom: 15, paint: {
+      'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 10, 7, 13, 24, 15, 60],
+      'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(253,217,184,0)', 0.08, HEAT[0], 0.25, HEAT[1], 0.5, HEAT[2], 0.75, HEAT[3], 1, HEAT[4]],
+      'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0.8, 14.5, 0.25, 15, 0] } }, topLabel);
+    map.addLayer({ id: 'dots', type: 'circle', source: 'spot', 'source-layer': 'spot', minzoom: DOT_ZOOM, paint: {
+      'circle-color': HEAT[3], 'circle-opacity': 0.8, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } }, topLabel);
+    spotPeriod = period;
+  }
+  // Rarer crime types are scaled up, so each type shows its own pattern.
+  const boost = meta.categories.find(c => c.slug === 'all').located / Math.max(1, category().located);
+  map.setPaintProperty('heat', 'heatmap-weight', n);
+  map.setPaintProperty('heat', 'heatmap-intensity', ['interpolate', ['exponential', 2], ['zoom'], 10, 0.0022 * boost, 13, 0.012 * boost, 15, 0.03 * boost]);
+  map.setFilter('dots', ['>', n, 0]);
+  map.setLayoutProperty('dots', 'circle-sort-key', ['-', 0, n]);
+  map.setPaintProperty('dots', 'circle-radius', ['min', 30, ['+', 3, ['sqrt', n]]]);
+}
+
+function switchView() {
+  popup?.remove();
+  legend(); save();
+  if (!map?.getLayer('no-spots')) return;
+  const on = spots();
+  if (on) drawSpots();
+  const set = (ids, visible) => ids.forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none'));
+  set(['lad-near', 'lsoa', 'lsoa-line'], !on);
+  set(['no-spots', 'heat', 'dots'], on);
+}
+
+function dotBox(p) {
+  const chosen = category(), n = p['c' + chosen.id], period = meta.periods.find(x => x.id === +$('period').value);
+  const what = chosen.slug === 'all' ? (n === 1 ? 'crime' : 'crimes') : chosen.name.toLowerCase() + (n === 1 ? ' record' : ' records');
+  const parts = meta.categories.filter(c => c.id > 1 && p['c' + c.id]).sort((a, b) => p['c' + b.id] - p['c' + a.id]);
+  return el('div', {}, el('strong', { textContent: p.name ? 'On or near ' + p.name : 'Near this point' }),
+    `${n.toLocaleString('en-GB')} ${what}, ${month(period.first)} to ${month(period.last)}`,
+    el('div', { className: 'scroll' }, el('table', { className: 'split' }, el('tbody', {}, ...parts.map(c => el('tr', {}, el('td', { textContent: c.name }), el('td', { textContent: p['c' + c.id].toLocaleString('en-GB') })))))),
+    chosen.id !== 1 && p.c1 ? el('div', { style: 'margin-top:6px', textContent: `Also ${p.c1.toLocaleString('en-GB')} anti-social behaviour` }) : '',
+    el('div', { className: 'muted', style: 'margin-top:6px', textContent: 'Approximate: crimes nearby are grouped at this point.' }));
+}
+
+let popup = null;
+function show(at, box) {
+  popup?.remove();
+  popup = new maplibregl.Popup({ maxWidth: '280px' }).setLngLat(at).setDOMContent(box).addTo(map);
+}
+
+// Says where a filled figure came from.
+const origin = a => a.year_end ? `${a.source} figures, 12 months to ${month(a.year_end)}`
+  : `Includes ${a.source} figures for ${a.filled} of ${a.months} months`;
+
+// Hands the current figures to the map, which colours each shape by its number.
+function repaint() {
+  if (!map?.getLayer('lsoa')) return;
+  map.removeFeatureState({ source: 'lad', sourceLayer: 'lad' });
+  areas.forEach(a => map.setFeatureState({ source: 'lad', sourceLayer: 'lad', id: a.id }, { rate: a.rate, detail: a.detail, located: located(a), on: picked.some(p => p.code === a.code) }));
+  ['lad', 'lad-near', 'lsoa'].forEach(l => map.setPaintProperty(l, 'fill-color', fill()));
+}
+
+// Neighbourhood figures are only fetched once someone zooms in.
+async function loadDetail() {
+  if (!map?.getLayer('lsoa') || map.getZoom() < LSOA_ZOOM || detail?.view === view()) return;
+  const run = ++detailRun, name = view(), next = await data('lsoa/' + name);
+  if (run !== detailRun) return;
+  detail = { ...next, view: name };
+  map.removeFeatureState({ source: 'lsoa', sourceLayer: 'lsoa' });
+  next.rate.forEach((rate, id) => { if (rate != null) map.setFeatureState({ source: 'lsoa', sourceLayer: 'lsoa', id }, { rate }); });
+}
+
+function legend() {
+  const zoomedIn = (map?.getZoom() ?? 0) >= LSOA_ZOOM;
+  $('hint').hidden = !spots() || zoomedIn;
+  if (spots() && zoomedIn) {
+    const ramp = el('div', { className: 'ramp' }), mark = el('i', { className: 'stripes' });
+    ramp.style.background = `linear-gradient(90deg, ${HEAT.join(',')})`;
+    const parts = [el('strong', { textContent: map.getZoom() >= DOT_ZOOM ? 'Crimes recorded near each point' : 'Where crimes are recorded' })];
+    if (map.getZoom() >= DOT_ZOOM) parts.push(el('div', { textContent: 'Bigger dot = more crimes. Tap for details.' }));
+    else parts.push(ramp, el('div', { className: 'ends' }, el('span', { textContent: 'Fewer' }), el('span', { textContent: 'More' })));
+    return $('legend').replaceChildren(...parts, el('div', {}, mark, 'Locations missing or incomplete'));
+  }
+  const e = category().edges;
+  const text = [`Under ${num(e[0])}`, ...[0, 1, 2].map(i => `${num(e[i])} to ${num(e[i + 1])}`), `${num(e[3])} or more`];
+  const row = (colour, label) => { const i = el('i'); i.style.background = colour; return el('div', {}, i, label); };
+  $('legend').replaceChildren(el('strong', { textContent: 'Crimes per 1,000 residents a year' }),
+    ...text.map((t, i) => row(COLOURS[i], t)), row(NO_DATA, 'No data'));
+}
+
+function table() {
+  const find = $('find').value.trim().toLowerCase();
+  $('rows').replaceChildren(...areas.map((a, i) => ({ a, rank: a.rate == null ? '–' : i + 1 }))
+    .filter(({ a }) => a.name.toLowerCase().includes(find))
+    .map(({ a, rank }) => {
+      const on = picked.some(p => p.code === a.code), b = el('button', { textContent: a.name });
+      b.setAttribute('aria-pressed', on);
+      b.onclick = () => pick(a.code);
+      const row = el('tr', {}, el('td', { textContent: rank }), el('td', {}, b), el('td', { textContent: num(a.rate) + (a.filled ? '*' : ''), title: a.filled ? origin(a) : '' }),
+        el('td', { textContent: a.change == null ? '–' : (a.change > 0 ? '+' : a.change < 0 ? '−' : '') + Math.abs(a.change).toFixed(0) + '%' }));
+      row.setAttribute('aria-selected', on);
+      return row;
+    }));
+}
+
+function pick(code) {
+  const at = picked.findIndex(p => p.code === code);
+  if (at >= 0) picked.splice(at, 1);
+  else {
+    if (picked.length === 3) mark(picked.shift().code, false);
+    picked.push({ code, slot: [0, 1, 2].find(s => !picked.some(p => p.slot === s)) });
+  }
+  mark(code, at < 0);
+  table(); trend(); save();
+}
+const mark = (code, on) => { if (map?.getSource('lad') && byCode.has(code)) map.setFeatureState({ source: 'lad', sourceLayer: 'lad', id: byCode.get(code).id }, { on }); };
+
+async function trend() {
+  const run = ++trendRun;
+  $('compare').hidden = !picked.length;
+  if (!picked.length) return;
+  const all = await data('trend/' + $('category').value);
+  if (run !== trendRun) return;
+  const lines = picked.filter(p => all.areas[p.code]).map(p => ({ filled: [], ...all.areas[p.code], code: p.code, name: byCode.get(p.code)?.name ?? p.code, colour: SERIES[p.slot] }));
+  $('chips').replaceChildren(...lines.map(l => {
+    const i = el('i'); i.style.background = l.colour;
+    const b = el('button', { title: 'Remove' }, i, l.name + ' ×');
+    b.setAttribute('aria-label', 'Remove ' + l.name);
+    b.onclick = () => pick(l.code);
+    return b;
+  }));
+  if (!lines.length) return $('chart').replaceChildren();
+  const W = 364, H = 170, L = 34, R = 8, T = 10, B = 22, months = all.months;
+  const max = Math.max(0.01, ...lines.flatMap(l => l.rates.filter(v => v != null)));
+  const unit = 10 ** Math.floor(Math.log10(max / 3)), step = [1, 2, 5, 10].map(m => m * unit).find(s => max / s <= 4);
+  const top = Math.ceil(max / step) * step;
+  const x = i => L + i * (W - L - R) / (months.length - 1), y = v => T + (1 - v / top) * (H - T - B);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Monthly crimes per 1,000 residents for ' + lines.map(l => l.name).join(', '));
+  const add = (tag, attrs, text) => { const n = document.createElementNS(svg.namespaceURI, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text) n.textContent = text; svg.append(n); return n; };
+  for (let v = 0; v <= top + step / 2; v += step) {
+    add('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#e6e6e6' });
+    add('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#5c5c5c' }, String(+v.toPrecision(3)));
+  }
+  months.forEach((m, i) => { if (m.slice(5, 7) === '01') add('text', { x: x(i), y: H - 6, 'text-anchor': 'middle', 'font-size': 11, fill: '#5c5c5c' }, 'Jan ' + m.slice(0, 4)); });
+  lines.forEach(l => {
+    // Dashed wherever either end of a step is a Home Office quarterly average.
+    let solid = '', dashed = '';
+    l.rates.forEach((v, i) => {
+      const was = l.rates[i - 1];
+      if (v == null) return;
+      if (was == null) { if (l.rates[i + 1] == null) solid += `M${x(i)} ${y(v)}h0.01`; return; }
+      const step = `M${x(i - 1).toFixed(1)} ${y(was).toFixed(1)}L${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+      if (l.filled[i] === 1 || l.filled[i - 1] === 1) dashed += step; else solid += step;
+    });
+    const look = { fill: 'none', style: `stroke:${l.colour}`, 'stroke-width': 2, 'stroke-linecap': 'round' };
+    if (solid) add('path', { ...look, d: solid });
+    if (dashed) add('path', { ...look, d: dashed, 'stroke-dasharray': '3 4' });
+  });
+  const cross = add('line', { y1: T, y2: H - B, stroke: '#949494', visibility: 'hidden' }), tip = el('div', { id: 'tip', hidden: true });
+  svg.onpointermove = svg.onpointerdown = e => {
+    const box = svg.getBoundingClientRect(), i = Math.max(0, Math.min(months.length - 1, Math.round(((e.clientX - box.left) * W / box.width - L) / (W - L - R) * (months.length - 1))));
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+    tip.replaceChildren(el('div', { className: 'muted', textContent: month(months[i], 'long') }),
+      ...lines.map(l => el('div', { textContent: `${l.name}: ${l.rates[i] == null ? 'no data' : l.rates[i].toFixed(2) + ['', ' (Home Office)', ' (from the force)'][l.filled[i] ?? 0]}` })));
+    tip.hidden = false;
+    const at = x(i) * box.width / W;
+    tip.style.left = Math.max(0, at > box.width / 2 ? at - tip.offsetWidth - 10 : at + 10) + 'px';
+  };
+  svg.onpointerleave = () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); };
+  $('chart').replaceChildren(svg, tip);
+  $('dashes').hidden = !lines.some(l => l.filled.includes(1));
+}
+
+function save() {     // keeps the view in the address, so it can be shared
+  const q = query();
+  if (spots()) q.set('show', 'heatmap');
+  if (picked.length) q.set('areas', picked.map(p => p.code).join(','));
+  history.replaceState(null, '', '?' + q);
+}
+
+async function refresh() {
+  const run = ++areaRun;
+  legend(); save();
+  const next = await data('areas/' + view());
+  if (run !== areaRun) return;
+  areas = next; byCode = new Map(areas.map(a => [a.code, a]));
+  table(); gaps(); trend(); repaint(); loadDetail(); switchView();
+}
+
+(async () => {
+  meta = await json('data/meta.json?' + Date.now());
+  $('category').append(...meta.categories.map(c => new Option(c.name, c.slug)));
+  $('period').append(...meta.periods.map(p => new Option(`${month(p.first)} to ${month(p.last)}`, p.id)));
+  const q = new URLSearchParams(location.search);
+  for (const k of ['category', 'period']) if ([...$(k).options].some(o => o.value === q.get(k))) $(k).value = q.get(k);
+  (q.get('areas') || '').split(',').filter(c => /^[A-Z]\d{8}$/.test(c)).slice(0, 3).forEach((code, slot) => picked.push({ code, slot }));
+  $('popyear').textContent = 'mid-' + meta.population_year + ' estimates, for every year shown';
+  if (q.get('show') === 'heatmap') document.querySelector('[value=spots]').checked = true;
+  ['category', 'period'].forEach(k => $(k).onchange = refresh);
+  document.querySelectorAll('[name=show]').forEach(i => i.onchange = switchView);
+  $('find').oninput = table;
+  await Promise.all([refresh(), startMap()]);
+})().catch(err => { console.error(err); $('rows').replaceChildren(el('tr', {}, el('td', { colSpan: 4, textContent: 'The data could not be loaded. Try again shortly.' }))); });
+
+// Gaps for the chosen crime type. For the total, also list single types that dropped out of it.
+function gaps() {
+  const title = s => s.split('-').map(w => ['and', 'of'].includes(w) ? w : w[0].toUpperCase() + w.slice(1)).join(' ');
+  const chosen = $('category').value, here = meta.gaps.filter(g => g.period === +$('period').value);
+  const span = list => list.length === 12 ? 'all 12 months' : list.map(g => month(g.month)).join(', ');
+  const how = list => {
+    const from = [...new Set(list.map(g => g.source).filter(Boolean))].join(' and ');
+    return from ? ` (${list.every(g => g.filled === g.districts) ? '' : 'partly '}filled from ${from} figures)` : '';
+  };
+  const lines = [], group = (list, key) => Map.groupBy ? [...Map.groupBy(list, key)] : Object.entries(list.reduce((o, g) => ((o[key(g)] ??= []).push(g), o), {}));
+  for (const [force, list] of group(here.filter(g => g.category === chosen), g => g.force)) {
+    const year = areas.find(a => a.force === force && a.year_end);
+    lines.push(`${title(force)}: ${span(list)}${year ? ` (${year.source} figures for the 12 months to ${month(year.year_end)} shown instead)` : how(list)}`);
+  }
+  if (chosen === 'all') {
+    const whole = new Set(here.filter(g => g.category === 'all').map(g => g.force + g.month));
+    const parts = here.filter(g => !['all', 'anti-social-behaviour'].includes(g.category) && !whole.has(g.force + g.month));
+    for (const [key, list] of group(parts, g => g.force + '|' + g.category)) {
+      const [force, slug] = key.split('|');
+      lines.push(`${title(force)}: ${meta.categories.find(c => c.slug === slug).name.toLowerCase()} missing from police.uk in ${span(list)}${how(list)}`);
+    }
+  }
+  $('gaps').replaceChildren(...(lines.length ? lines : ['None']).map(t => el('li', { textContent: t })));
+}
+</script>
+</body>
+</html>
